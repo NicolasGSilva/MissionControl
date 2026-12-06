@@ -218,7 +218,7 @@ namespace ams::ble::events {
 
             if (!connected) {
                 for (auto &link : g_links) {
-                    if (link.used && !link.down && AddressEqual(link.address, connection.address)) {
+                    if (link.used && !link.down && ((link.conn_id == connection.conn_id) || AddressEqual(link.address, connection.address))) {
                         link.down = true;
                         link.reason = connection.reason;
                     }
@@ -525,6 +525,33 @@ namespace ams::ble::events {
             }
         }
         return false;
+    }
+
+    void MarkLinkDown(u32 conn_id, u16 reason) {
+        {
+            std::scoped_lock lk(g_lock);
+            for (auto &link : g_links) {
+                if (link.used && !link.down && (link.conn_id == conn_id)) {
+                    link.down = true;
+                    link.reason = reason;
+                    break;
+                }
+            }
+        }
+        g_ring_event.Signal();
+    }
+
+    void MarkLinkDownByAddress(const bluetooth::Address &address, u16 reason) {
+        {
+            std::scoped_lock lk(g_lock);
+            for (auto &link : g_links) {
+                if (link.used && !link.down && AddressEqual(link.address, address)) {
+                    link.down = true;
+                    link.reason = reason;
+                }
+            }
+        }
+        g_ring_event.Signal();
     }
 
     void SetInquiryActive(bool active) {

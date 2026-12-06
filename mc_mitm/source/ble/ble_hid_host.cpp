@@ -113,6 +113,8 @@ namespace ams::ble {
             std::shared_ptr<controller::SwitchController> switch_controller;
             s64 neutral_due[NeutralReportCount] = {};
             s64 present_tick = 0;
+            s64 last_input_tick = 0;
+            s64 last_probe_tick = 0;
         };
 
         constinit os::SdkMutex g_controller_lock;
@@ -125,6 +127,17 @@ namespace ams::ble {
                 count += link.used ? 1 : 0;
             }
             return count;
+        }
+
+        bool HasSilentLink(TimeSpan threshold) {
+            std::scoped_lock lk(g_controller_lock);
+            const auto now = os::GetSystemTick();
+            for (auto &link : g_links) {
+                if (link.used && ((now - os::Tick(link.last_input_tick)).ToTimeSpan() >= threshold)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         bool IsLinked(const bluetooth::Address &address) {
@@ -337,6 +350,7 @@ namespace ams::ble {
                 std::scoped_lock lk(g_controller_lock);
                 for (auto &link : g_links) {
                     if (link.used && (link.conn_id == conn_id)) {
+                        link.last_input_tick = os::GetSystemTick().GetInt64Value();
                         controller = link.controller;
                         eightbitdo = link.kind == ControllerKind_EightBitDo;
                         break;
@@ -716,9 +730,9 @@ namespace ams::ble {
             if (!AutoConnectEnabled() || !events::IsRadioEnabled() || events::IsPairingWindowOpen()) {
                 return false;
             }
-            // When no BLE controller is connected yet, scan for any Xbox BLE pad in pairing mode so
-            // Dock mode and HOME-menu pairing work immediately without fighting btm's classic inquiry.
-            return (LinkCount() == 0) || (g_have_remembered && HasUnlinkedRemembered());
+            // Scan when no BLE controller is connected (Dock/HOME pairing), when a remembered controller is
+            // not linked, or when an existing link has been silent for 10s (self-healing if it dropped silently).
+            return (LinkCount() == 0) || HasSilentLink(TimeSpan::FromSeconds(10)) || (g_have_remembered && HasUnlinkedRemembered());
         }
 
         // Set when PrepareForSleep dropped the link: that end of link is no reason to cycle the radio on wake
@@ -870,18 +884,23 @@ namespace ams::ble {
                     if (r.info.scan_result.status != BleScanStatus_NewDevice) {
                         return false;
                     }
-                    if (IsLinked(r.info.scan_result.address)) {
-                        return false;
-                    }
                     if (EightBitDoHeld() && IsKnownEightBitDo(r.info.scan_result.address)) {
                         return false;
                     }
-                    if (only_remembered) {
-                        return IsRememberedDevice(r.info.scan_result.address);
-                    }
                     AdvertisementSummary summary;
                     ParseAdvertisements(r.info.scan_result.ad_list, r.info.scan_result.count, &summary);
-                    return IsSupportedController(summary);
+                    const bool supported = only_remembered ? IsRememberedDevice(r.info.scan_result.address) : IsSupportedController(summary);
+                    if (!supported) {
+                        return false;
+                    }
+                    // An Xbox BLE pad only advertises in Sync mode when disconnected; if we still hold a link
+                    // for this address, that link is dead and must be torn down so it can reconnect cleanly.
+                    if (IsLinked(r.info.scan_result.address)) {
+                        log::Write("linked controller is advertising again: tearing down stale link");
+                        events::MarkLinkDownByAddress(r.info.scan_result.address, 0xFE02);
+                        return true;
+                    }
+                    return true;
                 });
                 if (found) {
                     break;
@@ -1122,8 +1141,26 @@ namespace ams::ble {
                 slot->managed = managed;
                 slot->controller = ble_controller;
                 slot->switch_controller = controller;
-                slot->present_tick = os::GetSystemTick().GetInt64Value();
+                const s64 now_tick = os::GetSystemTick().GetInt64Value();
+                slot->present_tick = now_tick;
+                slot->last_input_tick = now_tick;
+                slot->last_probe_tick = now_tick;
                 ScheduleNeutralReports(*slot);
+            }
+
+            // Request stable BLE connection parameters (7.5-15ms interval, 4.0s supervision timeout)
+            // to prevent random 1-5 minute RF/supervision timeout drops, especially in Dock mode.
+            {
+                constexpr BtdrvBleConnectionParameter StableConnParams = {
+                    .min_conn_interval = 6,    // 7.5 ms
+                    .max_conn_interval = 12,   // 15.0 ms
+                    .min_ce_length     = 0,
+                    .max_ce_length     = 0,
+                    .slave_latency     = 4,
+                    .supervision_tout  = 400,  // 4.0 s (400 * 10 ms)
+                };
+                Result param_rc = btdrvSetBleConnectionParameter(address, &StableConnParams, false);
+                log::Write("btdrvSetBleConnectionParameter rc=0x%x", param_rc.GetValue());
             }
 
             // Watched as an established link from here on; the link's end is no longer the setup's
@@ -1179,9 +1216,56 @@ namespace ams::ble {
             ReleaseManagedPath();
         }
 
+        // Probe links that have been silent for 15s to catch silent disconnects and remove ghost controllers
+        void ProbeSilentLinks() {
+            if (!events::IsRadioEnabled()) {
+                return;
+            }
+
+            constexpr TimeSpan SilenceBeforeProbe = TimeSpan::FromSeconds(15);
+            struct ProbeTarget {
+                u32 conn_id;
+                bluetooth::Address address;
+            };
+            ProbeTarget targets[MaxLinks];
+            size_t count = 0;
+            {
+                std::scoped_lock lk(g_controller_lock);
+                const auto now = os::GetSystemTick();
+                const s64 now_raw = now.GetInt64Value();
+                for (auto &link : g_links) {
+                    if (!link.used) {
+                        continue;
+                    }
+                    if (((now - os::Tick(link.last_input_tick)).ToTimeSpan() >= SilenceBeforeProbe) &&
+                        ((now - os::Tick(link.last_probe_tick)).ToTimeSpan() >= SilenceBeforeProbe)) {
+                        link.last_probe_tick = now_raw;
+                        targets[count++] = { link.conn_id, link.address };
+                    }
+                }
+            }
+
+            constexpr BtdrvBleConnectionParameter KeepaliveParams = {
+                .min_conn_interval = 6,
+                .max_conn_interval = 12,
+                .min_ce_length     = 0,
+                .max_ce_length     = 0,
+                .slave_latency     = 4,
+                .supervision_tout  = 400,
+            };
+            for (size_t i = 0; i < count; ++i) {
+                Result rc = btdrvSetBleConnectionParameter(targets[i].address, &KeepaliveParams, false);
+                if (R_FAILED(rc)) {
+                    log::Write("liveness probe failed for conn_id=%u rc=0x%x, tearing down dead link", targets[i].conn_id, rc.GetValue());
+                    events::MarkLinkDown(targets[i].conn_id, 0xFE03);
+                }
+            }
+        }
+
         // Neutral reports for new controllers, and the ends of established links
         void ServiceLinks() {
             ServiceNeutralReports();
+            ProbeSilentLinks();
 
             u32 conn_id;
             u16 reason;
@@ -1273,6 +1357,8 @@ namespace ams::ble {
                     if (Adopt(&address, &conn_id)) {
                         connected = true;
                     } else if (R_SUCCEEDED(rc)) {
+                        // If Scan() detected a stale ghost link advertising again, tear it down first
+                        ServiceLinks();
                         if (background) {
                             log::Write("controller found in pairing mode (background/dock scan), connecting");
                         }
