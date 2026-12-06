@@ -514,7 +514,7 @@ namespace ams::ble {
 
         /* Auto-connect: the remembered controller, reconnected by the stack when it comes back */
 
-        constexpr const char LastDevicePath[] = "sdmc:/config/MissionControl/ble_last_device.bin";
+        constexpr const char LastDevicePath[] = "sdmc:/config/Ruby/ble_last_device.bin";
 
         // Most recently connected first; a new controller pushes the oldest one out
         constexpr size_t MaxRememberedDevices = 4;
@@ -601,7 +601,7 @@ namespace ams::ble {
            first one, the only client on which an Xbox pad pairs (on any other the bond is refused within a second
            and the link never encrypts), stays free */
 
-        constexpr const char EightBitDoDevicesPath[] = "sdmc:/config/MissionControl/ble_8bitdo_devices.bin";
+        constexpr const char EightBitDoDevicesPath[] = "sdmc:/config/Ruby/ble_8bitdo_devices.bin";
         constexpr size_t MaxEightBitDoDevices = 8;
         constinit size_t g_eightbitdo_count = 0;
         constinit bluetooth::Address g_eightbitdo_devices[MaxEightBitDoDevices] = {};
@@ -685,12 +685,12 @@ namespace ams::ble {
         // No BLE scan runs within this long of classic activity (a controller being connected or paired): the
         // stack crashed, and btm cycled the radio, every time a scan was running while a classic controller
         // connected (seven times in a row in one session, 10-13 s after each scan started)
-        constexpr TimeSpan ClassicActivityHoldOff = TimeSpan::FromSeconds(12);
+        constexpr TimeSpan ClassicActivityHoldOff = TimeSpan::FromSeconds(5);
 
-        constexpr TimeSpan BackgroundScanDuration = TimeSpan::FromMilliSeconds(2500);
-        constexpr TimeSpan BackgroundScanPause    = TimeSpan::FromMilliSeconds(2000);
+        constexpr TimeSpan BackgroundScanDuration = TimeSpan::FromMilliSeconds(1500);
+        constexpr TimeSpan BackgroundScanPause    = TimeSpan::FromMilliSeconds(1200);
         // Scanning shares the radio with the pads already connected; look for another one less often
-        constexpr TimeSpan BackgroundScanPauseLinked = TimeSpan::FromMilliSeconds(6000);
+        constexpr TimeSpan BackgroundScanPauseLinked = TimeSpan::FromMilliSeconds(4000);
 
         // Covers one classic inquiry (10.24 s), during which the stack refuses connections
         constexpr TimeSpan ConnectRefusedRetryTime = TimeSpan::FromSeconds(12);
@@ -713,7 +713,12 @@ namespace ams::ble {
         }
 
         bool BackgroundScanWanted() {
-            return AutoConnectEnabled() && g_have_remembered && events::IsRadioEnabled() && !events::IsPairingWindowOpen() && HasUnlinkedRemembered();
+            if (!AutoConnectEnabled() || !events::IsRadioEnabled() || events::IsPairingWindowOpen()) {
+                return false;
+            }
+            // When no BLE controller is connected yet, scan for any Xbox BLE pad in pairing mode so
+            // Dock mode and HOME-menu pairing work immediately without fighting btm's classic inquiry.
+            return (LinkCount() == 0) || (g_have_remembered && HasUnlinkedRemembered());
         }
 
         // Set when PrepareForSleep dropped the link: that end of link is no reason to cycle the radio on wake
@@ -757,7 +762,14 @@ namespace ams::ble {
                 return;
             }
 
-            events::Pump(TimeSpan::FromSeconds(6));
+            const auto cycle_deadline = os::GetSystemTick().ToTimeSpan() + TimeSpan::FromSeconds(6);
+            while (os::GetSystemTick().ToTimeSpan() < cycle_deadline) {
+                events::Pump(TimeSpan::FromMilliSeconds(200));
+                if (events::GetSpareClientIf() != InvalidClientIf) {
+                    events::Pump(TimeSpan::FromMilliSeconds(300));
+                    break;
+                }
+            }
             g_pairing_failed_tick = 0;
             g_extra_client_if = InvalidClientIf;
             g_cycle_pending = false;
@@ -806,8 +818,11 @@ namespace ams::ble {
 
             // The two filter calls answer asynchronously; let them land before asking for the scan
             for (int i = 0; i < 2; ++i) {
-                events::WaitFor(BtdrvBleEventType_ScanFilter, TimeSpan::FromMilliSeconds(400), nullptr, [](const EventRecord &) { return true; });
+                events::WaitFor(BtdrvBleEventType_ScanFilter, TimeSpan::FromMilliSeconds(150), nullptr, [](const EventRecord &) { return true; });
             }
+
+            // Aggressive scan parameters (30 ms interval, 30 ms window = 100% duty cycle) for fast Xbox BLE discovery
+            static_cast<void>(btdrvSetBleScanParameter(0x0030, 0x0030));
 
             // The stack refuses the scan (0x2a871) for as long as btm's classic inquiry has the radio: 10.24 s at
             // a time from the moment the Controllers screen opens, repeated with hardly a gap while it stays
@@ -818,21 +833,21 @@ namespace ams::ble {
             for (;;) {
                 if (events::ClassicActivityWithin(ClassicActivityHoldOff)) {
                     log::Write("scan not started: a classic controller is connecting");
-                    events::Pump(TimeSpan::FromSeconds(1));
+                    events::Pump(TimeSpan::FromMilliSeconds(300));
                     R_THROW(svc::ResultCancelled());
                 }
                 rc = btdrvStartBleScan();
-                if (R_SUCCEEDED(rc) || (++attempts >= (in_window ? 150 : 3)) || (in_window && !events::IsPairingWindowOpen())) {
+                if (R_SUCCEEDED(rc) || (++attempts >= (in_window ? 300 : 5)) || (in_window && !events::IsPairingWindowOpen())) {
                     break;
                 }
                 if (attempts == 1) {
                     log::Write("btdrvStartBleScan rc=0x%x, retrying", rc.GetValue());
                 }
-                events::Pump(TimeSpan::FromMilliSeconds(200));
+                events::Pump(TimeSpan::FromMilliSeconds(50));
             }
             if (R_FAILED(rc)) {
                 log::Write("btdrvStartBleScan rc=0x%x after %d attempts", rc.GetValue(), attempts);
-                events::Pump(TimeSpan::FromSeconds(1));
+                events::Pump(TimeSpan::FromMilliSeconds(300));
                 return rc;
             }
             if (attempts > 0) {
@@ -851,7 +866,7 @@ namespace ams::ble {
                 if (now >= deadline) {
                     break;
                 }
-                found = events::WaitFor(BtdrvBleEventType_ScanResult, std::min(deadline - now, TimeSpan::FromMilliSeconds(250)), &e, [only_remembered](const EventRecord &r) {
+                found = events::WaitFor(BtdrvBleEventType_ScanResult, std::min(deadline - now, TimeSpan::FromMilliSeconds(150)), &e, [only_remembered](const EventRecord &r) {
                     if (r.info.scan_result.status != BleScanStatus_NewDevice) {
                         return false;
                     }
@@ -882,7 +897,7 @@ namespace ams::ble {
             static_cast<void>(btdrvEnableBleScanFilter(true));
 
             // The scan-complete and filter events trail the calls above
-            events::Pump(TimeSpan::FromSeconds(1));
+            events::Pump(TimeSpan::FromMilliSeconds(250));
 
             if (aborted && !events::HasAdoptedConnection() && events::IsRadioEnabled()) {
                 log::Write("scan stopped: a classic controller is connecting");
@@ -1002,7 +1017,7 @@ namespace ams::ble {
                 if (++refused == 1) {
                     log::Write("connection refused, retrying while the radio is busy");
                 }
-                events::Pump(TimeSpan::FromMilliSeconds(500));
+                events::Pump(TimeSpan::FromMilliSeconds(200));
             }
             if (refused > 0) {
                 log::Write("%s after %d refused connection attempts", R_SUCCEEDED(rc) ? "connected" : "gave up", refused);
@@ -1253,12 +1268,13 @@ namespace ams::ble {
                 const bool background = !classic_busy && !in_window && !PairingBackoffActive() && BackgroundScanWanted();
                 if (!connected && (in_window || background)) {
                     bool eightbitdo = false;
-                    Result rc = in_window ? Scan(&address, &eightbitdo, TimeSpan::FromSeconds(10)) : Scan(&address, &eightbitdo, BackgroundScanDuration, true);
+                    const bool only_remembered = !in_window && (LinkCount() > 0);
+                    Result rc = in_window ? Scan(&address, &eightbitdo, TimeSpan::FromSeconds(10)) : Scan(&address, &eightbitdo, BackgroundScanDuration, only_remembered);
                     if (Adopt(&address, &conn_id)) {
                         connected = true;
                     } else if (R_SUCCEEDED(rc)) {
                         if (background) {
-                            log::Write("remembered controller is in pairing mode, connecting");
+                            log::Write("controller found in pairing mode (background/dock scan), connecting");
                         }
                         connected = R_SUCCEEDED(Connect(address, eightbitdo, &conn_id, TimeSpan::FromSeconds(15)));
                         if (!connected) {
@@ -1268,7 +1284,7 @@ namespace ams::ble {
                 }
 
                 if (!connected) {
-                    Idle(!background ? TimeSpan::FromSeconds(2) : (LinkCount() > 0 ? BackgroundScanPauseLinked : BackgroundScanPause));
+                    Idle(in_window ? TimeSpan::FromMilliSeconds(300) : (!background ? TimeSpan::FromSeconds(1) : (LinkCount() > 0 ? BackgroundScanPauseLinked : BackgroundScanPause)));
                     continue;
                 }
 

@@ -25,7 +25,7 @@ namespace ams::mc {
             PortIndex_Count,
         };
 
-        constexpr sm::ServiceName MissionControlServiceName = sm::ServiceName::Encode("mc");
+        constexpr sm::ServiceName MissionControlServiceName = sm::ServiceName::Encode("ruby");
 
         struct ServerOptions {
             static constexpr size_t PointerBufferSize   = 0x1000;

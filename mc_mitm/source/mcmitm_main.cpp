@@ -93,7 +93,7 @@ namespace ams {
         mitm::LaunchModules();
 
         // Initialise pm module
-        psc::PmModuleId pm_module_id = static_cast<psc::PmModuleId>(0xBD);
+        psc::PmModuleId pm_module_id = static_cast<psc::PmModuleId>(0xBE);
         // Bluetooth is listed so that this module is put to sleep before, and woken after, the bluetooth module:
         // the BLE host then still has a working stack to drop its link on the way down
         const psc::PmModuleId pm_dependencies[] = { psc::PmModuleId_Fs, psc::PmModuleId_Bluetooth };

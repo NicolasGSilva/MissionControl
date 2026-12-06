@@ -1,5 +1,5 @@
-PROJECT_NAME := MissionControl
-MC_MITM_TID := 010000000000bd00
+PROJECT_NAME := Ruby
+MC_MITM_TID := 010000000000bd01
 
 GIT_BRANCH := $(shell git symbolic-ref --short HEAD | sed s/[^a-zA-Z0-9_-]/_/g)
 GIT_HASH := $(shell git rev-parse --short HEAD)
@@ -41,9 +41,9 @@ dist: all
 
 	cp -r exefs_patches dist/atmosphere/
 
-	mkdir -p dist/config/MissionControl
-	mkdir -p dist/config/MissionControl/controllers
-	cp mc_mitm/config.ini dist/config/MissionControl/missioncontrol.ini.template
+	mkdir -p dist/config/Ruby
+	mkdir -p dist/config/Ruby/controllers
+	cp mc_mitm/config.ini dist/config/Ruby/ruby.ini.template
 
 	cd dist; zip -r $(PROJECT_NAME)-$(BUILD_VERSION).zip ./*; cd ../;
 

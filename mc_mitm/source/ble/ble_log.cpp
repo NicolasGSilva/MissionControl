@@ -21,8 +21,8 @@ namespace ams::ble::log {
 
     namespace {
 
-        constexpr const char LogFilePath[] = "sdmc:/config/MissionControl/ble.log";
-        constexpr const char PreviousLogFilePath[] = "sdmc:/config/MissionControl/ble.log.prev";
+        constexpr const char LogFilePath[] = "sdmc:/config/Ruby/ble.log";
+        constexpr const char PreviousLogFilePath[] = "sdmc:/config/Ruby/ble.log.prev";
         constexpr size_t LineBufferSize = 0x200;
 
         constinit os::SdkMutex g_lock;
@@ -69,7 +69,7 @@ namespace ams::ble::log {
 
         // These may already exist, failures are fine
         static_cast<void>(fs::CreateDirectory("sdmc:/config"));
-        static_cast<void>(fs::CreateDirectory("sdmc:/config/MissionControl"));
+        static_cast<void>(fs::CreateDirectory("sdmc:/config/Ruby"));
 
         // Start each boot with a fresh log, keeping the previous boot's for a crash to be looked into
         static_cast<void>(fs::DeleteFile(PreviousLogFilePath));

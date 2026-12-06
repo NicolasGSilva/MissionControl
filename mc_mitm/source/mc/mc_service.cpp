@@ -22,7 +22,7 @@ namespace ams::mc {
 
     namespace {
 
-        constexpr ncm::ProgramId MissionControlTitleId = ncm::ProgramId(0x010000000000bd00);
+        constexpr ncm::ProgramId MissionControlTitleId = ncm::ProgramId(0x010000000000bd01);
 
         constinit BtdrvExtCustomEventInfo g_event_info;
         constinit BtdrvExtCustomEventType g_current_event_type;

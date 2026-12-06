@@ -20,7 +20,7 @@ namespace ams::mitm {
 
     namespace {
 
-        constexpr const char config_file_location[] = "sdmc:/config/MissionControl/missioncontrol.ini";
+        constexpr const char config_file_location[] = "sdmc:/config/Ruby/ruby.ini";
 
         constinit SetLanguage g_system_language;
 
@@ -45,7 +45,7 @@ namespace ams::mitm {
                 .enable = true,
                 .log = false,
                 .radio_cycle = true,
-                .auto_connect = false
+                .auto_connect = true
             }
         };
 

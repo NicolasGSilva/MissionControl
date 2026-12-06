@@ -21,7 +21,7 @@ namespace ams::controller {
 
     std::string GetControllerDirectory(bluetooth::Address address) {
         char path[0x100];
-        util::SNPrintf(path, sizeof(path), "sdmc:/config/MissionControl/controllers/%02x%02x%02x%02x%02x%02x",
+        util::SNPrintf(path, sizeof(path), "sdmc:/config/Ruby/controllers/%02x%02x%02x%02x%02x%02x",
             address.address[0],
             address.address[1],
             address.address[2],
