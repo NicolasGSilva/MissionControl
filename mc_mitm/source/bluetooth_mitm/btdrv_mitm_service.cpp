@@ -13,6 +13,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "../mcmitm_config.hpp"
 #include "btdrv_mitm_service.hpp"
 #include "btdrv_mitm_flags.hpp"
 #include "btdrv_shim.h"
@@ -21,11 +22,15 @@
 #include "bluetooth/bluetooth_ble.hpp"
 #include "../mcmitm_initialization.hpp"
 #include "../controllers/controller_management.hpp"
+#include "../ble/ble_events.hpp"
+#include "../ble/ble_hid_host.hpp"
+#include "../ble/ble_log.hpp"
 #include <switch.h>
 
 namespace ams::mitm::bluetooth {
 
     Result BtdrvMitmService::InitializeBluetooth(sf::OutCopyHandle out_handle) {
+        ams::ble::log::Write("btdrv InitializeBluetooth from program 0x%016lx", m_client_info.program_id.value);
         if (!ams::bluetooth::core::IsInitialized()) {
             // Forward to the real function to obtain the system event handle
             os::NativeHandle handle = os::InvalidNativeHandle;
@@ -50,6 +55,19 @@ namespace ams::mitm::bluetooth {
     }
 
     Result BtdrvMitmService::EnableBluetooth() {
+        ams::ble::log::Write("btdrv EnableBluetooth from program 0x%016lx", m_client_info.program_id.value);
+
+        // btm enables Bluetooth again after the stack was restarted (a BluetoothCrash, as the BLE host requests).
+        // Every connection made through the stack is gone by then, without each having reported Closed; their
+        // handlers would otherwise linger and clash with the ones created when the controllers reconnect.
+        static constinit bool s_enabled_before = false;
+        if (s_enabled_before) {
+            if (size_t removed = controller::RemovePhysicalHandlers(); removed > 0) {
+                ams::ble::log::Write("stack restarted, dropped %u stale controller handler(s)", static_cast<u32>(removed));
+            }
+        }
+        s_enabled_before = true;
+
         R_TRY(btdrvEnableBluetoothFwd(m_forward_service.get()));
         ams::bluetooth::core::SignalEnabled();
 
@@ -59,11 +77,27 @@ namespace ams::mitm::bluetooth {
         R_SUCCEED();
     }
 
+    Result BtdrvMitmService::EnableRadio(bool enable) {
+        ams::ble::log::Write("btdrv EnableRadio(%u) from program 0x%016lx", enable, m_client_info.program_id.value);
+
+        // The BLE links are dropped while the radio still works, and picked up again once it is back
+        if (!enable) {
+            ams::ble::OnBluetoothRadio(false);
+        }
+        R_TRY(btdrvEnableRadioFwd(m_forward_service.get(), enable));
+        if (enable) {
+            ams::ble::OnBluetoothRadio(true);
+        }
+
+        R_SUCCEED();
+    }
+
     Result BtdrvMitmService::GetEventInfo(sf::Out<ams::bluetooth::EventType> out_type, const sf::OutPointerBuffer &out_buffer) {
         R_RETURN(ams::bluetooth::core::GetEventInfo(m_client_info.program_id, out_type.GetPointer(), out_buffer.GetPointer(), out_buffer.GetSize()));
     }
 
     Result BtdrvMitmService::InitializeHid(sf::OutCopyHandle out_handle, u16 version) {
+        ams::ble::log::Write("btdrv InitializeHid from program 0x%016lx", m_client_info.program_id.value);
         if (!ams::bluetooth::hid::IsInitialized()) {
             // Forward to the real function to obtain the system event handle
             os::NativeHandle handle = os::InvalidNativeHandle;
@@ -111,6 +145,7 @@ namespace ams::mitm::bluetooth {
     }
 
     Result BtdrvMitmService::RegisterHidReportEvent(sf::OutCopyHandle out_handle) {
+        ams::ble::log::Write("btdrv RegisterHidReportEvent from program 0x%016lx", m_client_info.program_id.value);
         if (!ams::bluetooth::hid::report::IsInitialized()) {
             // Forward to the real function to obtain the system event handle
             os::NativeHandle handle = os::InvalidNativeHandle;
@@ -132,6 +167,7 @@ namespace ams::mitm::bluetooth {
     }
 
     Result BtdrvMitmService::GetHidReportEventInfo(sf::OutCopyHandle out_handle) {
+        ams::ble::log::Write("btdrv GetHidReportEventInfo from program 0x%016lx", m_client_info.program_id.value);
         os::NativeHandle handle = os::InvalidNativeHandle;
         R_TRY(btdrvGetHidReportEventInfoFwd(m_forward_service.get(), &handle));
         R_TRY(ams::bluetooth::hid::report::MapRemoteSharedMemory(handle));
@@ -141,6 +177,7 @@ namespace ams::mitm::bluetooth {
     }
 
     Result BtdrvMitmService::InitializeBle(sf::OutCopyHandle out_handle) {
+        ams::ble::log::Write("btdrv InitializeBle from program 0x%016lx", m_client_info.program_id.value);
         if (!ams::bluetooth::ble::IsInitialized()) {
             // Forward to the real function to obtain the system event handle
             os::NativeHandle handle = os::InvalidNativeHandle;
@@ -161,8 +198,42 @@ namespace ams::mitm::bluetooth {
         R_SUCCEED();
     }
 
+    // btm searches for new controllers only while the Controllers screen asks it to; the BLE host pairs new
+    // controllers in the same window
+    Result BtdrvMitmService::StartInquiry(u32 services, s64 duration) {
+        ams::ble::events::SetInquiryActive(true);
+        ams::ble::log::Write("btm started an inquiry, duration=%ld", duration);
+        ams::ble::OnPairingWindow(true);
+        R_RETURN(btdrvStartInquiryFwd(m_forward_service.get(), services, duration));
+    }
+
+    Result BtdrvMitmService::StopInquiry() {
+        ams::ble::events::SetInquiryActive(false);
+        // btm ends an inquiry early to connect to a controller it found: no BLE scan may run while it does
+        ams::ble::events::NoteClassicActivity();
+        ams::ble::log::Write("btm stopped its inquiry");
+        ams::ble::OnPairingWindow(false);
+        R_RETURN(btdrvStopInquiryFwd(m_forward_service.get()));
+    }
+
     Result BtdrvMitmService::GetBleManagedEventInfo(sf::Out<ams::bluetooth::BleEventType> out_type, const sf::OutPointerBuffer &out_buffer) {
         R_RETURN(ams::bluetooth::ble::GetEventInfo(out_type.GetPointer(), out_buffer.GetPointer(), out_buffer.GetSize()));
+    }
+
+    namespace {
+
+        // Handed to system processes in place of the LE HID event while the BLE host is enabled. Never signalled.
+        os::SystemEvent g_le_hid_placeholder_event(os::EventClearMode_AutoClear, true);
+
+    }
+
+    Result BtdrvMitmService::RegisterBleHidEvent(sf::OutCopyHandle out_handle) {
+        if (!ams::ble::IsEnabled()) {
+            R_THROW(sm::mitm::ResultShouldForwardToSession());
+        }
+
+        out_handle.SetValue(g_le_hid_placeholder_event.GetReadableHandle(), false);
+        R_SUCCEED();
     }
 
     /* Deprecated */

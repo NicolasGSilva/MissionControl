@@ -15,6 +15,7 @@
  */
 #include "btm_mitm_service.hpp"
 #include "btm_shim.h"
+#include "btm_device_condition.hpp"
 #include "../controllers/controller_management.hpp"
 
 namespace ams::mitm::btm {
@@ -30,6 +31,45 @@ namespace ams::mitm::btm {
             }
         }
 
+        template <typename DeviceConditionType>
+        void AppendVirtualDevices(ams::btm::Profile profile, DeviceConditionType *device_condition, size_t max_count, sf::Out<s32> &total_out) {
+            if ((profile == BtmProfile_Hid) || (profile == BtmProfile_None)) {
+                bluetooth::Address virtual_devices[4];
+                size_t virtual_count = controller::GetVirtualDevices(virtual_devices, util::size(virtual_devices));
+
+                s32 total = total_out.GetValue();
+                for (size_t i = 0; (i < virtual_count) && (static_cast<size_t>(total) < max_count); ++i, ++total) {
+                    auto device = &device_condition[total];
+                    if (total_out.GetValue() > 0) {
+                        *device = device_condition[0];
+                    } else {
+                        std::memset(device, 0, sizeof(*device));
+                    }
+
+                    device->address = virtual_devices[i];
+                    device->profile = BtmProfile_Hid;
+                    std::strncpy(device->name, controller::ProControllerName, sizeof(device->name) - 1);
+                    device->name[sizeof(device->name) - 1] = '\0';
+                }
+                total_out.SetValue(total);
+            }
+        }
+
+    }
+
+    Result BtmMitmService::AcquireDeviceConditionEvent(sf::OutCopyHandle out_handle) {
+        if (!condition::IsInitialized()) {
+            os::NativeHandle handle = os::InvalidNativeHandle;
+            R_TRY(btmAcquireDeviceConditionEventFwd(m_forward_service.get(), &handle));
+
+            condition::GetSystemEvent()->AttachReadableHandle(handle, false, os::EventClearMode_AutoClear);
+            out_handle.SetValue(condition::GetForwardEvent()->GetReadableHandle(), false);
+            condition::SignalInitialized();
+        } else {
+            out_handle.SetValue(condition::GetForwardEvent()->GetReadableHandle(), false);
+        }
+
+        R_SUCCEED();
     }
 
     Result BtmMitmService::GetDeviceCondition(ams::btm::Profile profile, const sf::OutArray<ams::btm::DeviceCondition> &out, sf::Out<s32> total_out) {
@@ -42,6 +82,8 @@ namespace ams::mitm::btm {
                 std::strncpy(device->name, controller::LicensedProControllerName, sizeof(device->name) - 1);
             }
         }
+
+        AppendVirtualDevices(profile, device_condition, out.GetSize(), total_out);
 
         R_SUCCEED();
     }
@@ -84,6 +126,8 @@ namespace ams::mitm::btm {
                 std::strncpy(device->name, controller::LicensedProControllerName, sizeof(device->name) - 1);
             }
         }
+
+        AppendVirtualDevices(profile, device_condition, out.GetSize(), total_out);
 
         R_SUCCEED();
     }

@@ -39,7 +39,9 @@ namespace ams::controller {
     }
 
     SwitchVirtualControllerMemory::~SwitchVirtualControllerMemory() {
-        fs::CloseFile(m_virtual_memory_file);
+        if (m_open) {
+            fs::CloseFile(m_virtual_memory_file);
+        }
     }
 
     Result SwitchVirtualControllerMemory::Initialize(const char *path) {
@@ -52,6 +54,7 @@ namespace ams::controller {
 
         // Open the virtual memory file for read and write
         R_TRY(fs::OpenFile(std::addressof(m_virtual_memory_file), path, fs::OpenMode_ReadWrite));
+        m_open = true;
 
         // Make sure that all memory regions that we care about are initialised with defaults
         R_TRY(this->EnsureInitialized());
@@ -60,14 +63,17 @@ namespace ams::controller {
     }
 
     Result SwitchVirtualControllerMemory::Read(int offset, void *data, size_t size) {
+        R_UNLESS(m_open, svc::ResultInvalidState());
         R_RETURN(fs::ReadFile(m_virtual_memory_file, offset, data, size));
     }
 
     Result SwitchVirtualControllerMemory::Write(int offset, const void *data, size_t size) {
+        R_UNLESS(m_open, svc::ResultInvalidState());
         R_RETURN(fs::WriteFile(m_virtual_memory_file, offset, data, size, fs::WriteOption::Flush));
     }
 
     Result SwitchVirtualControllerMemory::SectorErase(int offset) {
+        R_UNLESS(m_open, svc::ResultInvalidState());
         u8 buff[64];
         std::memset(buff, 0xff, sizeof(buff));
 
