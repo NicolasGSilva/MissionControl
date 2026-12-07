@@ -1,3 +1,57 @@
+# 💎 Ruby v1.2.0 — Controle Xbox Series X|S (BLE / Modelo 1914) no Nintendo Switch (23.5.0)
+
+O **Ruby** é um sysmodule independente baseado no [Mission Control](https://github.com/ndeadly/MissionControl) v0.16.1 (com suporte à firmware **23.5.0** e **Atmosphère >= 1.12.2 / CNX atualizado**) que adiciona suporte nativo via **Bluetooth Low Energy (BLE)** para o controle **Xbox Series X|S (modelo 1914)**, mantendo compatibilidade total com todos os outros controles Bluetooth (**PS3, PS4, PS5/DualSense, DualSense Edge, Wii, Wii U Pro, Xbox One, 8BitDo, GameSir**, etc.) — **sem precisar de dongle USB**.
+
+### 📥 Download
+- **Página da Release (v1.2.0):** https://github.com/NicolasGSilva/MissionControl/releases/tag/ruby-v1.2.0
+- **Link direto do `.zip`:** https://github.com/NicolasGSilva/MissionControl/raw/ble-xbox-23.5.0/releases/Ruby-v1.2.0-hos-23.5.0.zip (`235 KB`)
+
+---
+
+### ⚠️ IMPORTANTE ANTES DE INSTALAR (Leia para evitar erro no boot!)
+O Atmosphère permite apenas **UM** sysmodule controlando o Bluetooth (`btdrv`/`btm`) por vez.
+O Ruby tem pasta e nome próprios (`010000000000bd01`) e **não apaga** o Mission Control (`010000000000bd00`), mas **os dois não podem ficar ativados ao mesmo tempo**.
+
+👉 Antes de reiniciar o Switch com o Ruby, abra o menu do **Ultrahand / Tesla → Sysmodules**, **DESATIVE o Mission Control** e deixe **apenas o Ruby ATIVADO**!
+*(Você não perde nenhum controle ao desativar o Mission Control, pois o Ruby já inclui todos os controles dele + BLE.)*
+
+---
+
+### 📲 Como instalar (pelo Celular ou PC)
+
+#### Opção 1 — Pelo celular via Wi-Fi (FTP, sem cabos)
+1. Baixe o `Ruby-v1.2.0-hos-23.5.0.zip` pelo link direto acima e extraia no celular (use **ZArchiver** ou **CX File Explorer** no Android, ou **Arquivos** no iPhone). Você verá as pastas `atmosphere` e `config`.
+2. No Switch, abra o **FTPD** no Homebrew Menu (ou ative o **sys-ftpd** no menu do CNX) e anote o IP e a porta.
+3. Conecte no Switch pelo app de FTP do celular (**CX File Explorer** no Android / **Owlfiles** no iOS), copie as pastas `atmosphere` e `config` extraídas para a **raiz (`/`) do cartão SD**, escolhendo **Mesclar** e **Substituir**.
+4. No Switch, vá em **Ultrahand → Sysmodules**, **desative o Mission Control**, confirme que o **Ruby** está **ativado** e **reinicie o Switch**.
+
+#### Opção 2 — Por cabo USB-C (PC ou celular Android)
+1. Baixe e extraia o `Ruby-v1.2.0-hos-23.5.0.zip`.
+2. No Switch, entre em **Hekate → Tools → USB Tools → SD Card** (ou **DBI → Run MTP Responder**) e conecte o cabo.
+3. Copie as pastas `atmosphere` e `config` para a **raiz do cartão SD**, mesclando e substituindo os arquivos.
+4. Desconecte com segurança, desative o Mission Control no **Ultrahand → Sysmodules**, deixe o **Ruby** ativado e reinicie.
+
+---
+
+### 🎮 Como conectar o controle Xbox Series X|S (Modelo 1914)
+- **No Menu HOME ou no Modo Dock (jeito mais rápido):** basta ligar o controle Xbox e segurar o **botão Sync** (na parte superior) até o LED piscar rápido. Aguarde alguns segundos e ele conecta automaticamente como Pro Controller (inclusive com botão **Share** funcionando como **Captura**!).
+- **Ou pela tela tradicional:** vá em **Controles → Alterar Ordem/Modo de Uso** e segure o botão **Sync** do controle.
+- **Para reconectar depois de desligar o controle:** como o Switch só suporta *BLE Legacy Pairing*, o controle não reconecta sozinho pelo botão Xbox — basta segurar o **botão Sync** novamente que o Ruby reconecta automaticamente.
+
+---
+
+### 🛡️ Recuperação rápida (caso dê erro no boot)
+Se por descuido os dois sysmodules ficarem ativados juntos e der erro ao ligar:
+1. Segure o botão **Power por 12 segundos** para desligar.
+2. Entre no **Hekate → Tools → USB Tools → SD Card**.
+3. Apague o arquivo `boot2.flag` dentro de `/atmosphere/contents/010000000000bd00/flags/` (para desativar o Mission Control) ou remova `/atmosphere/contents/010000000000bd01` (para remover o Ruby).
+
+---
+
+*Créditos: baseado no [MissionControl](https://github.com/ndeadly/MissionControl) de `ndeadly` e na camada BLE experimental de `Steklorez` / `adrian7123`, portado e otimizado para Horizon OS 23.5.0.*
+
+---
+
 <p align="left">
 <a href="https://github.com/ndeadly/MissionControl/blob/master/LICENSE"><img alt="GitHub" src="https://img.shields.io/github/license/ndeadly/MissionControl"></a>
 <a href="https://github.com/ndeadly/MissionControl/releases/latest"><img alt="GitHub release (latest by date)" src="https://img.shields.io/github/v/release/ndeadly/MissionControl"></a>
@@ -10,7 +64,7 @@
 <a href="https://www.bitcoinqrcodemaker.com/api/?style=ethereum&prefix=on&address=0xFD28C8680416D5c706Ad8E404955e0a3A2aA7124"><img alt="Donate Ethereum" src="https://img.shields.io/static/v1?label=donate&message=0xFD28C8680416D5c706Ad8E404955e0a3A2aA7124&color=yellow&style=flat&logo=ethereum"></a>
 </p>
 
-# Mission Control
+# Mission Control (Base Original)
 
 Use controllers from other consoles natively on your Nintendo Switch via Bluetooth. No dongles or other external hardware neccessary.
 
