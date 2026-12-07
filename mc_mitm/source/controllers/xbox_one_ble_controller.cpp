@@ -113,16 +113,7 @@ namespace ams::controller {
         // Strip the report id: over GATT the characteristic itself identifies the report
         R_UNLESS(size >= 1, svc::ResultInvalidSize());
         const u8 *data = reinterpret_cast<const u8 *>(report_buffer);
-        Result rc = btdrvWriteGattCharacteristic(m_conn_id, m_service_primary, &m_service_id, &m_output_report_id, &data[1], size - 1, BtdrvGattAuthReqType_NoMitm, false);
-        if (R_FAILED(rc)) {
-            if (++m_write_failures >= 3) {
-                m_write_failures = 0;
-                ams::ble::events::MarkLinkDown(m_conn_id, 0xFE01);
-            }
-        } else {
-            m_write_failures = 0;
-        }
-        R_RETURN(rc);
+        R_RETURN(btdrvWriteGattCharacteristic(m_conn_id, m_service_primary, &m_service_id, &m_output_report_id, &data[1], size - 1, BtdrvGattAuthReqType_NoMitm, false));
     }
 
 }

@@ -129,17 +129,6 @@ namespace ams::ble {
             return count;
         }
 
-        bool HasSilentLink(TimeSpan threshold) {
-            std::scoped_lock lk(g_controller_lock);
-            const auto now = os::GetSystemTick();
-            for (auto &link : g_links) {
-                if (link.used && ((now - os::Tick(link.last_input_tick)).ToTimeSpan() >= threshold)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         bool IsLinked(const bluetooth::Address &address) {
             std::scoped_lock lk(g_controller_lock);
             for (auto &link : g_links) {
@@ -730,9 +719,8 @@ namespace ams::ble {
             if (!AutoConnectEnabled() || !events::IsRadioEnabled() || events::IsPairingWindowOpen()) {
                 return false;
             }
-            // Scan when no BLE controller is connected (Dock/HOME pairing), when a remembered controller is
-            // not linked, or when an existing link has been silent for 10s (self-healing if it dropped silently).
-            return (LinkCount() == 0) || HasSilentLink(TimeSpan::FromSeconds(10)) || (g_have_remembered && HasUnlinkedRemembered());
+            // Scan when no BLE controller is connected (Dock/HOME pairing) or when another remembered controller is unlinked.
+            return (LinkCount() == 0) || (g_have_remembered && HasUnlinkedRemembered());
         }
 
         // Set when PrepareForSleep dropped the link: that end of link is no reason to cycle the radio on wake
@@ -835,15 +823,15 @@ namespace ams::ble {
                 events::WaitFor(BtdrvBleEventType_ScanFilter, TimeSpan::FromMilliSeconds(150), nullptr, [](const EventRecord &) { return true; });
             }
 
-            // Aggressive scan parameters (30 ms interval, 30 ms window = 100% duty cycle) for fast Xbox BLE discovery
-            static_cast<void>(btdrvSetBleScanParameter(0x0030, 0x0030));
+            const bool in_window = events::IsPairingWindowOpen();
+            // Aggressive 100% duty cycle in pairing window; gentler 50% duty cycle in background
+            static_cast<void>(btdrvSetBleScanParameter(in_window ? 0x0030 : 0x0060, 0x0030));
 
             // The stack refuses the scan (0x2a871) for as long as btm's classic inquiry has the radio: 10.24 s at
             // a time from the moment the Controllers screen opens, repeated with hardly a gap while it stays
             // open. Keep asking while the screen is open; outside it the scan starts at once.
             Result rc;
             int attempts = 0;
-            const bool in_window = events::IsPairingWindowOpen();
             for (;;) {
                 if (events::ClassicActivityWithin(ClassicActivityHoldOff)) {
                     log::Write("scan not started: a classic controller is connecting");
@@ -1216,56 +1204,9 @@ namespace ams::ble {
             ReleaseManagedPath();
         }
 
-        // Probe links that have been silent for 15s to catch silent disconnects and remove ghost controllers
-        void ProbeSilentLinks() {
-            if (!events::IsRadioEnabled()) {
-                return;
-            }
-
-            constexpr TimeSpan SilenceBeforeProbe = TimeSpan::FromSeconds(15);
-            struct ProbeTarget {
-                u32 conn_id;
-                bluetooth::Address address;
-            };
-            ProbeTarget targets[MaxLinks];
-            size_t count = 0;
-            {
-                std::scoped_lock lk(g_controller_lock);
-                const auto now = os::GetSystemTick();
-                const s64 now_raw = now.GetInt64Value();
-                for (auto &link : g_links) {
-                    if (!link.used) {
-                        continue;
-                    }
-                    if (((now - os::Tick(link.last_input_tick)).ToTimeSpan() >= SilenceBeforeProbe) &&
-                        ((now - os::Tick(link.last_probe_tick)).ToTimeSpan() >= SilenceBeforeProbe)) {
-                        link.last_probe_tick = now_raw;
-                        targets[count++] = { link.conn_id, link.address };
-                    }
-                }
-            }
-
-            constexpr BtdrvBleConnectionParameter KeepaliveParams = {
-                .min_conn_interval = 6,
-                .max_conn_interval = 12,
-                .min_ce_length     = 0,
-                .max_ce_length     = 0,
-                .slave_latency     = 4,
-                .supervision_tout  = 400,
-            };
-            for (size_t i = 0; i < count; ++i) {
-                Result rc = btdrvSetBleConnectionParameter(targets[i].address, &KeepaliveParams, false);
-                if (R_FAILED(rc)) {
-                    log::Write("liveness probe failed for conn_id=%u rc=0x%x, tearing down dead link", targets[i].conn_id, rc.GetValue());
-                    events::MarkLinkDown(targets[i].conn_id, 0xFE03);
-                }
-            }
-        }
-
         // Neutral reports for new controllers, and the ends of established links
         void ServiceLinks() {
             ServiceNeutralReports();
-            ProbeSilentLinks();
 
             u32 conn_id;
             u16 reason;

@@ -43,7 +43,7 @@ namespace ams::mitm {
             },
             .ble = {
                 .enable = true,
-                .log = false,
+                .log = true,
                 .radio_cycle = true,
                 .auto_connect = true
             }

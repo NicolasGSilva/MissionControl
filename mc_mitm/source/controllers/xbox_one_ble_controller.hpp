@@ -55,7 +55,6 @@ namespace ams::controller {
             u8 m_last_rumble_strong = 0;
             u8 m_last_rumble_weak = 0;
             s64 m_last_rumble_tick = 0;
-            u8 m_write_failures = 0;
 
             bluetooth::HidReportEventInfo m_event_info;
     };
