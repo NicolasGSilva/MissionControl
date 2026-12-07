@@ -1219,6 +1219,17 @@ namespace ams::ble {
                 if (!paired) {
                     continue;
                 }
+                if (reason == 0xFE55) {
+                    // The Bluetooth stack already restarted on its own; pick up the new client_if instead of cycling again
+                    g_pairing_failed_tick = 0;
+                    g_extra_client_if = InvalidClientIf;
+                    g_cycle_pending = false;
+                    if (u8 spare = events::GetSpareClientIf(); spare != InvalidClientIf) {
+                        g_client_if = spare;
+                        log::Write("stack restarted: switched to gatt client_if=%u", g_client_if);
+                    }
+                    continue;
+                }
                 if (g_dropped_for_sleep) {
                     log::Write("link was dropped for sleep, no radio cycle");
                 } else if (controller::GetControllerCount() > 0) {
@@ -1276,7 +1287,9 @@ namespace ams::ble {
                 WaitForRadio();
                 ServiceLinks();
 
-                if (LinkCount() >= MaxLinks) {
+                // Never start another BLE scan while a BLE controller is connected: scanning while an active
+                // BLE HID link is up crashes the Switch's Broadcom Bluetooth stack ~12 seconds later.
+                if (LinkCount() >= 1) {
                     Idle(TimeSpan::FromMilliSeconds(500));
                     continue;
                 }

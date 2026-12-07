@@ -107,9 +107,10 @@ namespace ams::ble::events {
     u8 GetSpareClientIf();
     void ClearSpareClientIf();
 
-    // Force-mark an established link as down (e.g. GATT write failure, watchdog, or self-healing scan)
+    // Force-mark an established link as down (e.g. GATT write failure, stack restart, or self-healing scan)
     void MarkLinkDown(u32 conn_id, u16 reason);
     void MarkLinkDownByAddress(const bluetooth::Address &address, u16 reason);
+    void MarkAllLinksDown(u16 reason);
 
     /* Queue consumed by the host thread */
     u32 TakeRingDropped();

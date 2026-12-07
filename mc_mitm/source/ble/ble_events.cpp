@@ -217,10 +217,11 @@ namespace ams::ble::events {
             }
 
             if (!connected) {
+                const bool stack_reset = (connection.result == 55) || (connection.conn_id == InvalidConnId);
                 for (auto &link : g_links) {
-                    if (link.used && !link.down && ((link.conn_id == connection.conn_id) || AddressEqual(link.address, connection.address))) {
+                    if (link.used && !link.down && (stack_reset || (link.conn_id == connection.conn_id) || AddressEqual(link.address, connection.address))) {
                         link.down = true;
-                        link.reason = connection.reason;
+                        link.reason = stack_reset ? 0xFE55 : connection.reason;
                     }
                 }
             }
@@ -546,6 +547,19 @@ namespace ams::ble::events {
             std::scoped_lock lk(g_lock);
             for (auto &link : g_links) {
                 if (link.used && !link.down && AddressEqual(link.address, address)) {
+                    link.down = true;
+                    link.reason = reason;
+                }
+            }
+        }
+        g_ring_event.Signal();
+    }
+
+    void MarkAllLinksDown(u16 reason) {
+        {
+            std::scoped_lock lk(g_lock);
+            for (auto &link : g_links) {
+                if (link.used && !link.down) {
                     link.down = true;
                     link.reason = reason;
                 }

@@ -65,6 +65,7 @@ namespace ams::mitm::bluetooth {
             if (size_t removed = controller::RemovePhysicalHandlers(); removed > 0) {
                 ams::ble::log::Write("stack restarted, dropped %u stale controller handler(s)", static_cast<u32>(removed));
             }
+            ams::ble::events::MarkAllLinksDown(0xFE55);
         }
         s_enabled_before = true;
 
