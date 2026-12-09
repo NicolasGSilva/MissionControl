@@ -3,8 +3,8 @@
 O **Ruby** é um sysmodule independente baseado no [Mission Control](https://github.com/ndeadly/MissionControl) v0.16.1 (com suporte à firmware **23.5.0** e **Atmosphère >= 1.12.2 / CNX atualizado**) que adiciona suporte nativo via **Bluetooth Low Energy (BLE)** para o controle **Xbox Series X|S (modelo 1914)**, mantendo compatibilidade total com todos os outros controles Bluetooth (**PS3, PS4, PS5/DualSense, DualSense Edge, Wii, Wii U Pro, Xbox One, 8BitDo, GameSir**, etc.) — **sem precisar de dongle USB**.
 
 ### 📥 Download
-- **Página da Release (v1.2.0):** https://github.com/NicolasGSilva/MissionControl/releases/tag/ruby-v1.2.0
-- **Link direto do `.zip`:** https://github.com/NicolasGSilva/MissionControl/raw/ble-xbox-23.5.0/releases/Ruby-v1.2.0-hos-23.5.0.zip (`235 KB`)
+- **Página da Release (v1.2.0):** https://github.com/NicolasGSilva/Ruby/releases/tag/ruby-v1.2.0
+- **Link direto do `.zip`:** https://github.com/NicolasGSilva/Ruby/raw/ble-xbox-23.5.0/releases/Ruby-v1.2.0-hos-23.5.0.zip (`235 KB`)
 
 ---
 
